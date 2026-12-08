@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Какую ноту я играю</title>
+<meta name="claude:search" content="Тест-прототип для гитаристов: слушает гитару через микрофон и показывает, какую ноту вы сейчас играете, с отклонением в центах. Внизу семь нот Ля минор, которые загораются по мере игры гаммы. Похож на гитарный тюнер.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;800&display=swap">
+<style>
+:root{--bg:#EDF0EE;--ink:#14201E;--mute:#5B6966;--line:#C9D2CF;--card:#F8FAF9;--acc:#A86A0C;--ok:#2F7D4F;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0F1514;--ink:#E8EEEC;--mute:#91A09C;--line:#2A3634;--card:#161E1D;--acc:#E3AE45;--ok:#5FC285;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0F1514;--ink:#E8EEEC;--mute:#91A09C;--line:#2A3634;--card:#161E1D;--acc:#E3AE45;--ok:#5FC285;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:500;line-height:1.4}
+main{max-width:520px;margin:0 auto;padding:20px 20px 32px}
+h1{font-size:16px;font-weight:500;margin:0 0 4px;color:var(--mute)}
+#status{font-size:14px;color:var(--mute);min-height:20px}
+.note{display:flex;align-items:baseline;justify-content:center;gap:6px;margin:18px 0 0;height:150px}
+#nn{font-size:128px;font-weight:800;line-height:1;letter-spacing:-0.04em}
+#oct{font-size:28px;color:var(--mute)}
+.sub{text-align:center;color:var(--mute);font-size:15px;min-height:22px}
+.meter{position:relative;height:44px;margin:22px 0 6px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.meter i{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.meter .mid{left:50%;background:var(--mute);width:2px;margin-left:-1px}
+#needle{position:absolute;top:6px;bottom:6px;left:50%;width:6px;margin-left:-3px;border-radius:3px;background:var(--mute);transition:left .08s linear,background .15s}
+.ends{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+button{font:inherit;font-weight:800;border:0;border-radius:10px;padding:14px 22px;background:var(--ink);color:var(--bg);width:100%;margin:26px 0 8px;font-size:17px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 14px 12px;margin-top:18px}
+.card h2{font-size:14px;font-weight:500;color:var(--mute);margin:0 0 10px;display:flex;justify-content:space-between;align-items:center}
+.card h2 span{font-size:13px}
+.scale{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.scale div{text-align:center;padding:10px 0;border-radius:8px;border:1px solid var(--line);color:var(--mute);font-weight:800}
+.scale div.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+#hist{display:flex;flex-wrap:wrap;gap:6px;min-height:34px}
+#hist span{padding:5px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-size:14px}
+.reset{background:none;border:0;color:var(--mute);width:auto;margin:0;padding:0;font-size:13px;font-weight:500;text-decoration:underline}
+</style>
+</head>
+<body>
+<main>
+  <h1>Какую ноту я играю</h1>
+  <div id="status">Нажмите «Слушать» и сыграйте одну ноту.</div>
+  <div class="note" aria-live="polite"><span id="nn">—</span><span id="oct"></span></div>
+  <div class="sub" id="sub"></div>
+  <div class="meter" aria-hidden="true"><i style="left:25%"></i><i class="mid"></i><i style="left:75%"></i><div id="needle"></div></div>
+  <div class="ends"><span>ниже</span><span>строй</span><span>выше</span></div>
+  <button id="go">Слушать</button>
+
+  <div class="card">
+    <h2>Ля минор: сыграйте все ноты <span id="cnt">0 из 7</span></h2>
+    <div class="scale" id="scale"></div>
+  </div>
+  <div class="card">
+    <h2>Последние ноты <button class="reset" id="rst">Сбросить</button></h2>
+    <div id="hist"></div>
+  </div>
+</main>
+<script>
+(function(){
+var N=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+var RU=['до','до♯','ре','ре♯','ми','фа','фа♯','соль','соль♯','ля','ля♯','си'];
+var AM=[9,11,0,2,4,5,7], lit={}, hist=[];
+var $=function(i){return document.getElementById(i)};
+var ctx=null,an=null,buf=null,timer=null,cand=-1,cnt=0,silent=0,last=-1;
+
+function drawScale(){
+  var h='';AM.forEach(function(p){h+='<div data-p="'+p+'" class="'+(lit[p]?'on':'')+'">'+N[p]+'</div>';});
+  $('scale').innerHTML=h;
+  var c=Object.keys(lit).length;
+  $('cnt').textContent=c===7?'все 7 найдены':c+' из 7';
+}
+function drawHist(){
+  $('hist').innerHTML=hist.slice(-14).map(function(m){return '<span>'+N[m%12]+'</span>'}).join('');
+}
+
+function yin(b,sr){
+  var W=2048,T=1024,i,j,t,s=0,d=new Float32Array(T);
+  for(i=0;i<W;i++)s+=b[i]*b[i];
+  if(Math.sqrt(s/W)<0.01)return null;
+  for(t=1;t<T;t++){var sum=0;for(j=0;j<W;j++){var x=b[j]-b[j+t];sum+=x*x;}d[t]=sum;}
+  var run=0;d[0]=1;
+  for(t=1;t<T;t++){run+=d[t];d[t]=run?d[t]*t/run:1;}
+  t=2;
+  while(t<T-1){
+    if(d[t]<0.12){while(t+1<T-1&&d[t+1]<d[t])t++;break;}
+    t++;
+  }
+  if(t>=T-1)return null;
+  var a=d[t-1],b2=d[t],c=d[t+1],den=a-2*b2+c,sh=den?(a-c)/(2*den):0;
+  return sr/(t+sh);
+}
+
+function tick(){
+  an.getFloatTimeDomainData(buf);
+  var f=yin(buf,ctx.sampleRate);
+  if(!f||f<70||f>1400){
+    silent++;cand=-1;cnt=0;
+    if(silent>6){last=-1;$('nn').textContent='—';$('oct').textContent='';$('sub').textContent='';$('needle').style.left='50%';$('needle').style.background='var(--mute)';}
+    return;
+  }
+  silent=0;
+  var mf=69+12*Math.log(f/440)/Math.LN2,m=Math.round(mf),cents=(mf-m)*100;
+  if(m===cand)cnt++;else{cand=m;cnt=1;}
+  if(cnt<3)return;
+  $('nn').textContent=N[m%12];
+  $('oct').textContent=Math.floor(m/12)-1;
+  $('sub').textContent=RU[m%12]+' · '+f.toFixed(1)+' Гц · '+(cents>0?'+':'')+Math.round(cents)+' центов';
+  var nd=$('needle');
+  nd.style.left=(50+Math.max(-50,Math.min(50,cents))*0.9)+'%';
+  nd.style.background=Math.abs(cents)<=8?'var(--ok)':'var(--acc)';
+  if(m!==last){
+    last=m;hist.push(m);drawHist();
+    if(AM.indexOf(m%12)>=0&&!lit[m%12]){lit[m%12]=true;drawScale();}
+  }
+}
+
+function stop(){
+  clearInterval(timer);timer=null;
+  if(ctx){ctx.close();ctx=null;}
+  $('go').textContent='Слушать';
+  $('status').textContent='Остановлено.';
+}
+function start(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    $('status').textContent='Этот браузер не даёт доступ к микрофону. Откройте страницу в Safari или Chrome.';return;
+  }
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).then(function(stream){
+    var AC=window.AudioContext||window.webkitAudioContext;
+    ctx=new AC();
+    var src=ctx.createMediaStreamSource(stream);
+    an=ctx.createAnalyser();an.fftSize=4096;
+    buf=new Float32Array(an.fftSize);
+    src.connect(an);
+    timer=setInterval(tick,50);
+    $('go').textContent='Остановить';
+    $('status').textContent='Слушаю. Играйте по одной ноте, давая ей прозвучать.';
+  }).catch(function(){
+    $('status').textContent='Нет доступа к микрофону. Разрешите его в настройках браузера и обновите страницу.';
+  });
+}
+$('go').addEventListener('click',function(){timer?stop():start();});
+$('rst').addEventListener('click',function(){lit={};hist=[];drawScale();drawHist();});
+drawScale();drawHist();
+})();
+</script>
+</body>
+</html>
