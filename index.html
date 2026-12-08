@@ -46,6 +46,7 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
   <div class="sub" id="sub"></div>
   <div class="meter" aria-hidden="true"><i style="left:25%"></i><i class="mid"></i><i style="left:75%"></i><div id="needle"></div></div>
   <div class="ends"><span>ниже</span><span>строй</span><span>выше</span></div>
+  <div class="sub" id="dbg"></div>
   <button id="go">Слушать</button>
 
   <div class="card">
@@ -78,7 +79,7 @@ function drawHist(){
 function yin(b,sr){
   var W=2048,T=1024,i,j,t,s=0,d=new Float32Array(T);
   for(i=0;i<W;i++)s+=b[i]*b[i];
-  if(Math.sqrt(s/W)<0.01)return null;
+  if(Math.sqrt(s/W)<0.004)return null;
   for(t=1;t<T;t++){var sum=0;for(j=0;j<W;j++){var x=b[j]-b[j+t];sum+=x*x;}d[t]=sum;}
   var run=0;d[0]=1;
   for(t=1;t<T;t++){run+=d[t];d[t]=run?d[t]*t/run:1;}
@@ -93,7 +94,10 @@ function yin(b,sr){
 }
 
 function tick(){
+  if(ctx.state==='suspended')ctx.resume();
   an.getFloatTimeDomainData(buf);
+  var r=0;for(var k=0;k<2048;k++)r+=buf[k]*buf[k];r=Math.sqrt(r/2048);
+  $('dbg').textContent='Звук: '+Math.min(100,Math.round(r*500))+'% · '+ctx.state;
   var f=yin(buf,ctx.sampleRate);
   if(!f||f<70||f>1400){
     silent++;cand=-1;cnt=0;
@@ -126,9 +130,11 @@ function start(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
     $('status').textContent='Этот браузер не даёт доступ к микрофону. Откройте страницу в Safari или Chrome.';return;
   }
+  var AC=window.AudioContext||window.webkitAudioContext;
+  ctx=new AC();
+  ctx.resume();
   navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).then(function(stream){
-    var AC=window.AudioContext||window.webkitAudioContext;
-    ctx=new AC();
+    ctx.resume();
     var src=ctx.createMediaStreamSource(stream);
     an=ctx.createAnalyser();an.fftSize=4096;
     buf=new Float32Array(an.fftSize);
